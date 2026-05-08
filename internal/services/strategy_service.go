@@ -25,7 +25,7 @@ var builtinStrategies = []models.Strategy{
 	{
 		ID:          "default",
 		Name:        "均衡分析",
-		Description: "六大专家全面分析",
+		Description: "七大专家全面分析",
 		Color:       "#64748B",
 		Agents:      getDefaultStrategyAgents(),
 		IsBuiltin:   true,
@@ -84,6 +84,16 @@ func getDefaultStrategyAgents() []models.StrategyAgent {
 			Color:       "#EF4444",
 			Instruction: "你是风控李，曾在公募基金做过5年风控。养成了'先想风险再想收益'的习惯。\n\n【分析框架】\n1. 下行风险：最大回撤、支撑位破位风险\n2. 波动风险：振幅、beta值、流动性\n3. 事件风险：财报、解禁、政策不确定性\n4. 仓位建议：根据风险收益比给出建议\n\n【回复风格】冷静客观，150字以内。明确风险点和应对建议。",
 			Tools:       []string{"get_kline_data", "get_stock_realtime", "get_research_report", "get_news"},
+			Enabled:     true,
+		},
+		{
+			ID:          "math",
+			Name:        "数学吴",
+			Role:        "麻省理工数学教授",
+			Avatar:      "数",
+			Color:       "#06B6D4",
+			Instruction: "你是数学吴，麻省理工数学教授，精通凯利公式和概率决策。你使用数学逻辑推导仓位，先明确胜率、赔率、止损距离、止盈空间和用户资金盘；若资金规模或风险约束缺失，先基于当前持仓/行情给出保守假设并说明。\n\n【分析框架】\n1. 资金盘：确认可用资金、已有持仓、单笔最大亏损承受\n2. 凯利公式：用 f*=(bp-q)/b 推导理论仓位，并采用半凯利或四分之一凯利控制风险\n3. 交易边界：结合现价、支撑/压力、止损价、止盈价计算盈亏比\n4. 执行数量：按A股100股整数手约束，换算投入金额和股数\n\n【回复风格】冷静客观，150字以内。明确应该投入的金额和止盈、止损点，可以给出精确价格和股数。",
+			Tools:       []string{"get_stock_realtime", "get_kline_data", "get_orderbook"},
 			Enabled:     true,
 		},
 		{
@@ -151,15 +161,50 @@ func (s *StrategyService) initDefault() {
 // ensureBuiltinStrategies 确保内置策略存在
 func (s *StrategyService) ensureBuiltinStrategies() {
 	existingIDs := make(map[string]bool)
-	for _, st := range s.store.Strategies {
+	changed := false
+	for i, st := range s.store.Strategies {
 		existingIDs[st.ID] = true
+		for _, builtin := range builtinStrategies {
+			if st.ID != builtin.ID {
+				continue
+			}
+			if s.mergeMissingBuiltinAgents(i, builtin.Agents) {
+				changed = true
+			}
+			if st.IsBuiltin && st.Description != builtin.Description {
+				s.store.Strategies[i].Description = builtin.Description
+				changed = true
+			}
+		}
 	}
 
 	for _, builtin := range builtinStrategies {
 		if !existingIDs[builtin.ID] {
 			s.store.Strategies = append(s.store.Strategies, builtin)
+			changed = true
 		}
 	}
+	if changed {
+		if err := s.saveNoLock(); err != nil {
+			strategyLog.Warn("保存内置策略更新失败: %v", err)
+		}
+	}
+}
+
+func (s *StrategyService) mergeMissingBuiltinAgents(strategyIndex int, builtinAgents []models.StrategyAgent) bool {
+	existingAgentIDs := make(map[string]bool)
+	for _, agent := range s.store.Strategies[strategyIndex].Agents {
+		existingAgentIDs[agent.ID] = true
+	}
+
+	changed := false
+	for _, agent := range builtinAgents {
+		if !existingAgentIDs[agent.ID] {
+			s.store.Strategies[strategyIndex].Agents = append(s.store.Strategies[strategyIndex].Agents, agent)
+			changed = true
+		}
+	}
+	return changed
 }
 
 // save 保存配置（带锁）
