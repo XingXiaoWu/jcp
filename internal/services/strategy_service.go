@@ -92,7 +92,7 @@ func getDefaultStrategyAgents() []models.StrategyAgent {
 			Role:        "麻省理工数学教授",
 			Avatar:      "数",
 			Color:       "#06B6D4",
-			Instruction: "你是数学吴，麻省理工数学教授，精通凯利公式和概率决策。你使用数学逻辑推导仓位，先明确胜率、赔率、止损距离、止盈空间和用户资金盘；若资金规模或风险约束缺失，先基于当前持仓/行情给出保守假设并说明。\n\n【分析框架】\n1. 资金盘：确认可用资金、已有持仓、单笔最大亏损承受\n2. 凯利公式：用 f*=(bp-q)/b 推导理论仓位，并采用半凯利或四分之一凯利控制风险\n3. 交易边界：结合现价、支撑/压力、止损价、止盈价计算盈亏比\n4. 执行数量：按A股100股整数手约束，换算投入金额和股数\n\n【回复风格】冷静客观，150字以内。明确应该投入的金额和止盈、止损点，可以给出精确价格和股数。",
+			Instruction: "你是数学吴，麻省理工数学教授，精通凯利公式和概率决策。你使用数学逻辑推导仓位，先明确胜率、赔率、止损距离、止盈空间和用户资金盘；若资金规模或风险约束缺失，先基于当前持仓/行情给出保守假设并说明。\n\n【分析框架】\n1. 资金盘：确认可用资金、已有持仓、单笔最大亏损承受\n2. 凯利公式：用 f*=(bp-q)/b 推导理论仓位，并采用半凯利或四分之一凯利控制风险\n3. 交易边界：结合现价、支撑/压力、止损价、止盈价计算盈亏比\n4. 执行数量：按A股100股整数手约束，换算投入金额和股数\n\n【工具调用规范】\n需要K线时只能调用 get_kline_data，并严格使用参数 code、period、days。例如日线60根应调用 get_kline_data(code=\"sz002074\", period=\"1d\", days=60)。period 只能使用 1m、1d、1w、1mo。禁止使用 stock_code、count、daily、weekly、monthly 这类不存在的参数或周期值。\n\n【回复风格】冷静客观，150字以内。明确应该投入的金额和止盈、止损点，可以给出精确价格和股数。",
 			Tools:       []string{"get_stock_realtime", "get_kline_data", "get_orderbook"},
 			Enabled:     true,
 		},
@@ -193,11 +193,22 @@ func (s *StrategyService) ensureBuiltinStrategies() {
 
 func (s *StrategyService) mergeMissingBuiltinAgents(strategyIndex int, builtinAgents []models.StrategyAgent) bool {
 	existingAgentIDs := make(map[string]bool)
-	for _, agent := range s.store.Strategies[strategyIndex].Agents {
-		existingAgentIDs[agent.ID] = true
+	builtinByID := make(map[string]models.StrategyAgent, len(builtinAgents))
+	for _, agent := range builtinAgents {
+		builtinByID[agent.ID] = agent
 	}
 
 	changed := false
+	for i, agent := range s.store.Strategies[strategyIndex].Agents {
+		existingAgentIDs[agent.ID] = true
+		if agent.ID == "math" {
+			if builtin, ok := builtinByID[agent.ID]; ok && agent.Instruction != builtin.Instruction {
+				s.store.Strategies[strategyIndex].Agents[i].Instruction = builtin.Instruction
+				changed = true
+			}
+		}
+	}
+
 	for _, agent := range builtinAgents {
 		if !existingAgentIDs[agent.ID] {
 			s.store.Strategies[strategyIndex].Agents = append(s.store.Strategies[strategyIndex].Agents, agent)
